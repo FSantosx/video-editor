@@ -49,6 +49,7 @@ Por isso o modo automático só liga com `YOUTUBE_AUDITED=1`. Até lá, existe o
 | `YOUTUBE_AUDITED` | `0` (mude para `1` quando a auditoria for aprovada) |
 | `YOUTUBE_CATEGORY_ID` | opcional; padrão `25` (Notícias e política). `22` = Pessoas e blogs, `24` = Entretenimento |
 | `PUBLISH_SLOTS` | opcional; padrão `12:00,18:00,21:00` (também dá para mudar por conta em `PUT /publish/settings`) |
+| `PUBLISH_LONG_SLOTS` | opcional; padrão `19:30`. Horários dos vídeos longos: precisam ser diferentes dos Shorts |
 | `PUBLISH_TZ` | opcional; padrão `America/Sao_Paulo` |
 
 ### 3. Conectar o canal
@@ -78,6 +79,16 @@ No Google, procure o formulário **"YouTube API Services - Audit and Quota Exten
 Quando aprovarem, mude `YOUTUBE_AUDITED=1` no `config.env` e reinicie. A partir daí,
 agendar um corte já o envia ao YouTube com o horário programado.
 
+## Vídeos longos
+
+Entram na mesma fila (`{"video_id": "...", "format": "16:9"}` agenda todos os longos prontos) e
+vão para os horários de `long_slots`, separados dos Shorts. A descrição já sai com resumo,
+capítulos (`00:00 ...`), o crédito de `SOURCE_CREDIT` e sem `#shorts`.
+
+No envio pela API, a thumbnail 1280x720 sobe junto. O YouTube só aceita thumbnail
+personalizada de **canal verificado** (youtube.com/verify, por telefone); sem isso o vídeo sobe
+com a thumbnail automática e o aviso fica no log.
+
 ## Limites
 
 - **Cota diária:** as fontes divergem (de cerca de 6 a 100 envios por dia na cota padrão).
@@ -92,7 +103,7 @@ agendar um corte já o envia ao YouTube com o horário programado.
 | Método | Rota | O que faz |
 |---|---|---|
 | `GET` | `/publish/settings` | horários, fuso, próximos horários livres e status do YouTube |
-| `PUT` | `/publish/settings` | `{"slots": ["12:00", "18:00"]}` |
+| `PUT` | `/publish/settings` | `{"slots": ["12:00", "18:00"]}` e/ou `{"long_slots": ["19:30"]}` |
 | `GET` | `/publish/queue` | fila (ativos + postados nos últimos 3 dias) |
 | `POST` | `/publish/queue` | `{"video_id": "...", "short_ids": [1, 3]}` (sem `short_ids`: todos os 9:16 prontos) ou `slot_at` para horário específico |
 | `PATCH` | `/publish/queue/{id}` | `slot_at`, `title`, `description`, `status` (`posted` / `skipped`) |

@@ -1,7 +1,8 @@
 # Video Editor: shorts automáticos
 
-Envie um vídeo longo e receba shorts verticais (9:16) de 30 a 60 segundos, já cortados, com
-legendas animadas e o rosto de quem fala enquadrado. Roda no PC com Windows (interface no
+Envie um episódio longo e receba shorts verticais (9:16) de 30 a 60 segundos, já cortados, com
+legendas animadas e o rosto de quem fala enquadrado, e vídeos longos 16:9 de 5 a 10 minutos
+com abertura forte, capítulos e thumbnail. Roda no PC com Windows (interface no
 navegador, com GPU). O mesmo backend também roda como API num container.
 
 ```
@@ -84,6 +85,12 @@ a configuração antiga (`railway.json`) está no histórico do git.
 | `PATCH` | `/videos/{id}/shorts/{n}` | `title`, `start`, `end`, `captions`, `title_overlay`, `crop_center`, `auto_reframe`. Dispara o re-render. |
 | `GET` | `/videos/{id}/shorts/{n}/video` | MP4 (aceita `Range`). |
 | `GET` | `/videos/{id}/shorts/{n}/thumb` | Miniatura JPG. |
+| `GET` | `/videos/{id}/shorts/{n}/thumbnail` | Vídeo longo: thumbnail 1280x720 para o YouTube. |
+
+Vídeos longos vêm na mesma lista, com `"kind": "long"` e `"format": "16:9"`, além de
+`chapters` (tempo do original), `chapter_marks` (tempo do vídeo final), `description`,
+`thumb_text` e `why`. No `PATCH` aceitam `title`, `description`, `thumb_text`,
+`thumb_frame_at` (frame da thumbnail, em segundos do original), `teaser`, `zoom` e `captions`.
 
 Autenticação: header `X-API-Key` (ou `?key=`). A `API_KEY` do servidor é a conta principal
 (administrador); ela cria uma chave para cada pessoa, e cada chave vê só os próprios vídeos,

@@ -18,23 +18,33 @@ User = Depends(current_user)  # cada conta tem a própria agenda, horários e ca
 # ---------------------------------------------------------------- agenda
 
 class SettingsPatch(BaseModel):
-    slots: list[str] = Field(..., min_length=1, max_length=12)
+    slots: list[str] | None = Field(None, min_length=1, max_length=12)  # Shorts
+    long_slots: list[str] | None = Field(None, min_length=1, max_length=6)  # vídeos longos
 
 
 @router.get("/publish/settings")
 def get_settings(user: dict = User):
     owner = user["id"]
     slots = queue.current_slots(owner)
-    return {"slots": slots, "tz": config.PUBLISH_TZ, "hashtags": config.PUBLISH_HASHTAGS,
-            "next_slots": [queue.iso(d) for d in
-                           queue.next_free_slots(3, queue.taken_slots(owner), slots)],
+    long_slots = queue.current_slots(owner, "long")
+    taken = queue.taken_slots(owner)
+    return {"slots": slots, "long_slots": long_slots, "tz": config.PUBLISH_TZ,
+            "hashtags": config.PUBLISH_HASHTAGS,
+            "next_slots": [queue.iso(d) for d in queue.next_free_slots(3, taken, slots)],
+            "next_long_slots": [queue.iso(d) for d in
+                                queue.next_free_slots(2, taken, long_slots)],
             "youtube": youtube.status(owner)}
 
 
 @router.put("/publish/settings")
 def put_settings(body: SettingsPatch, user: dict = User):
+    if body.slots is None and body.long_slots is None:
+        raise HTTPException(422, "informe slots e/ou long_slots")
     try:
-        queue.save_slots(body.slots, user["id"])
+        if body.slots is not None:
+            queue.save_slots(body.slots, user["id"])
+        if body.long_slots is not None:
+            queue.save_slots(body.long_slots, user["id"], kind="long")
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     return get_settings(user)
@@ -44,7 +54,7 @@ def put_settings(body: SettingsPatch, user: dict = User):
 
 class ScheduleRequest(BaseModel):
     video_id: str
-    # sem short_ids: todos os cortes prontos do vídeo no formato pedido
+    # sem short_ids: todos os cortes prontos do vídeo no formato pedido ("16:9" = longos)
     short_ids: list[int] | None = None
     format: str = "9:16"
     slot_at: str | None = None  # ISO com fuso; só para um corte

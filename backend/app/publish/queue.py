@@ -5,8 +5,10 @@ Cada item da fila:
      "status": scheduled | posted | skipped | uploading | uploaded | failed,
      "mode": "assisted" | "api", "youtube_id", "error", "created_at", "posted_at"}
 
-Modo assistido: o app lembra no horário e você posta pelo app do YouTube (título e
-descrição prontos para copiar). Modo API: o vídeo sobe na hora com publicação
+Shorts e vídeos longos (kind="long") têm horários separados, para não saírem juntos.
+
+Modo assistido: você posta pelo YouTube no horário (título e descrição prontos para
+copiar). Modo API: o vídeo sobe na hora com publicação
 programada (publishAt) e o próprio YouTube publica no horário.
 """
 import re
@@ -86,17 +88,27 @@ def delete_owner_items(owner: str) -> None:
 
 # ---------------------------------------------------------------- horários
 
-def current_slots(owner: str = PRINCIPAL_ID) -> list[str]:
-    """Horários salvos pela conta (ou os padrões de PUBLISH_SLOTS)."""
+def _kind_key(kind: str) -> str:
+    return "long_slots" if kind == "long" else "slots"
+
+
+def current_slots(owner: str = PRINCIPAL_ID, kind: str = "short") -> list[str]:
+    """Horários salvos pela conta (ou os padrões de PUBLISH_SLOTS / PUBLISH_LONG_SLOTS)."""
     saved = store._read(user_file(owner, "publish_settings.json"), {}) or {}
-    return saved.get("slots") or list(config.PUBLISH_SLOTS)
+    default = config.PUBLISH_LONG_SLOTS if kind == "long" else config.PUBLISH_SLOTS
+    return saved.get(_kind_key(kind)) or list(default)
 
 
-def save_slots(slots: list[str], owner: str = PRINCIPAL_ID) -> list[str]:
+def save_slots(slots: list[str], owner: str = PRINCIPAL_ID, kind: str = "short") -> list[str]:
     normalized = [t.strftime("%H:%M") for t in parse_slots(slots)]
+    other = set(current_slots(owner, "short" if kind == "long" else "long"))
+    if clash := sorted(other & set(normalized)):
+        raise ValueError(f"horário já usado pelos {'Shorts' if kind == 'long' else 'vídeos longos'}: "
+                         f"{', '.join(clash)} (longos e Shorts saem em horários diferentes)")
     path = user_dir(owner) / "publish_settings.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    store._write(path, {"slots": normalized})
+    saved = store._read(user_file(owner, "publish_settings.json"), {}) or {}
+    store._write(path, {**saved, _kind_key(kind): normalized})
     return normalized
 
 
@@ -157,6 +169,12 @@ def build_tags(text: str, limit: int = 8) -> list[str]:
 def build_metadata(short: dict, video: dict) -> dict:
     """Título, descrição e tags prontos para o YouTube a partir do corte."""
     title = re.sub(r"[<>]", "", short.get("title") or "").strip()[:TITLE_MAX] or "Corte"
+    if short.get("kind") == "long":  # resumo + capítulos + crédito; sem #shorts
+        from ..pipeline.longform import long_description
+
+        description = re.sub(r"[<>]", "", long_description(short))[:DESCRIPTION_MAX]
+        return {"title": title, "description": description,
+                "tags": build_tags(short.get("text", ""), limit=12)}
     hashtags = config.PUBLISH_HASHTAGS.strip()
     tags = build_tags(short.get("text", ""))
     body = short.get("text", "").strip()
@@ -192,28 +210,40 @@ def schedule(video_id: str, short_ids: list[int], mode: str,
         if dupes:
             raise ValueError(f"cortes já estão na fila: {dupes}")
         taken = {i["slot_at"] for i in mine if i["status"] in ACTIVE}
+        when_by_id: dict[int, datetime] = {}
         if slot_at:
             if len(short_ids) != 1:
                 raise ValueError("horário específico só para um corte por vez")
             when = parse_iso(slot_at)
             if when <= datetime.now(timezone.utc):
                 raise ValueError("o horário precisa estar no futuro")
-            slots = [when]
-        else:
-            slots = next_free_slots(len(short_ids), taken, current_slots(owner))
+            when_by_id[short_ids[0]] = when
+        else:  # cada tipo nos seus horários (longos e Shorts não saem juntos)
+            for kind in ("short", "long"):
+                ids = [sid for sid in short_ids if _kind(shorts[sid]) == kind]
+                for sid, when in zip(ids, next_free_slots(len(ids), taken,
+                                                          current_slots(owner, kind))):
+                    when_by_id[sid] = when
+                    taken.add(iso(when))
 
         new = []
-        for sid, when in zip(short_ids, slots):
+        for sid in short_ids:
+            when = when_by_id[sid]
             meta = build_metadata(shorts[sid], video)
             new.append({
                 "id": uuid.uuid4().hex[:12], "owner": owner, "video_id": video_id,
                 "short_id": sid,
-                "format": shorts[sid].get("format", "9:16"), "slot_at": iso(when),
+                "format": shorts[sid].get("format", "9:16"), "kind": _kind(shorts[sid]),
+                "slot_at": iso(when),
                 **meta, "status": "scheduled", "mode": mode, "youtube_id": None,
                 "error": None, "created_at": time.time(), "posted_at": None,
             })
         _save(items + new)
         return new
+
+
+def _kind(short: dict) -> str:
+    return "long" if short.get("kind") == "long" else "short"
 
 
 def taken_slots(owner: str = PRINCIPAL_ID) -> set[str]:
@@ -225,7 +255,8 @@ def item_view(item: dict) -> dict:
     try:
         short = store.get_short(item["video_id"], item["short_id"])
         extra = {"hook": short.get("hook", ""), "duration": short.get("duration"),
-                 "render_version": short["render"].get("version", 0)}
+                 "render_version": short["render"].get("version", 0),
+                 "thumbnail": short["render"].get("thumbnail")}
     except KeyError:
         extra = {"missing": True}  # vídeo/corte apagado depois de agendado
     return {**item, **extra}

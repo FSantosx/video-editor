@@ -38,6 +38,21 @@ SHORT_TARGET_S = _env_float("SHORT_TARGET_S", 38)
 MAX_SHORTS = _env_int("MAX_SHORTS", 5)
 PAUSE_CUT_S = _env_float("PAUSE_CUT_S", 0.25)  # pausas maiores que isso viram corte seco
 
+# Vídeo longo (16:9, 5 a 10 min) para o canal principal: o Claude monta a narrativa
+# (abertura forte, trechos em ordem, capítulos, descrição e texto da thumbnail); sem chave,
+# uma heurística escolhe o melhor bloco contínuo. Vídeos-fonte curtos demais não geram.
+LONG_ENABLED = os.getenv("LONG_ENABLED", "1") == "1"
+LONG_MIN_S = _env_float("LONG_MIN_S", 300)
+LONG_MAX_S = _env_float("LONG_MAX_S", 600)
+LONG_TARGET_S = _env_float("LONG_TARGET_S", 480)
+LONG_MAX_PER_VIDEO = _env_int("LONG_MAX_PER_VIDEO", 2)  # um podcast de 2h rende 2 longos
+# Vídeo longo corta só pausas maiores (ritmo de conversa, não de short)
+LONG_PAUSE_CUT_S = _env_float("LONG_PAUSE_CUT_S", 0.6)
+LONG_COLD_OPEN_MIN_S = _env_float("LONG_COLD_OPEN_MIN_S", 6)
+LONG_COLD_OPEN_MAX_S = _env_float("LONG_COLD_OPEN_MAX_S", 30)
+# Crédito da fonte no fim da descrição (ex.: "Corte do Flow Podcast. Episódio completo no canal do Flow.")
+SOURCE_CREDIT = os.getenv("SOURCE_CREDIT", "")
+
 # Chamada no final do corte (pede comentário: ajuda a completar o vídeo e engajar)
 CTA_ENABLED = os.getenv("CTA_ENABLED", "1") == "1"
 CTA_TEXT = os.getenv("CTA_TEXT", "E você, o que acha? Comenta aí!")
@@ -72,6 +87,10 @@ CLAUDE_EFFORT = os.getenv("CLAUDE_EFFORT", "medium")
 # Horários padrão (no fuso PUBLISH_TZ) em que a fila encaixa os cortes
 PUBLISH_SLOTS = [s.strip() for s in os.getenv("PUBLISH_SLOTS", "12:00,18:00,21:00").split(",")
                  if s.strip()]
+# Horários dos vídeos longos: diferentes dos Shorts, para não saírem juntos
+PUBLISH_LONG_SLOTS = [s.strip() for s in os.getenv("PUBLISH_LONG_SLOTS", "19:30").split(",")
+                      if s.strip()]
+PUBLISH_LONG_HASHTAGS = os.getenv("PUBLISH_LONG_HASHTAGS", "")
 PUBLISH_TZ = os.getenv("PUBLISH_TZ", "America/Sao_Paulo")
 PUBLISH_HASHTAGS = os.getenv("PUBLISH_HASHTAGS", "#shorts")  # sempre no fim da descrição
 # Integração com a API do YouTube (OAuth). Sem isso, a fila funciona no modo assistido.
@@ -89,14 +108,16 @@ YOUTUBE_CATEGORY_ID = os.getenv("YOUTUBE_CATEGORY_ID", "25")  # 25 = Notícias e
 # reprocessados (sem transcrever de novo).
 # 1 = MVP · 2 = retenção (38s, final conclusivo, chamada) · 3 = teaser · 4 = gancho
 # 5 = zoom dinâmico + final em loop · 6 = loop no tempo editado (liga em ~90% dos cortes)
-PIPELINE_VERSION = 6
+# 7 = vídeo longo 16:9 com capítulos e thumbnail
+PIPELINE_VERSION = 7
 
 # Formatos gerados para cada trecho escolhido (largura x altura da saída)
-FORMAT_SIZES = {"9:16": (1080, 1920), "1:1": (1080, 1080)}
+FORMAT_SIZES = {"9:16": (1080, 1920), "1:1": (1080, 1080), "16:9": (1920, 1080)}
 FORMATS = [f.strip() for f in os.getenv("FORMATS", "9:16").split(",") if f.strip()]
-_unknown = set(FORMATS) - set(FORMAT_SIZES)
+SHORT_FORMATS = ("9:16", "1:1")  # o 16:9 é só do vídeo longo (LONG_ENABLED)
+_unknown = set(FORMATS) - set(SHORT_FORMATS)
 if _unknown or not FORMATS:
-    raise ValueError(f"FORMATS inválido: {_unknown or 'vazio'}; opções: {', '.join(FORMAT_SIZES)}")
+    raise ValueError(f"FORMATS inválido: {_unknown or 'vazio'}; opções: {', '.join(SHORT_FORMATS)}")
 
 # Render
 OUT_FPS = 30

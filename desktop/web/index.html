@@ -31,7 +31,7 @@
       <div class="empty">
         <p>Envie um vídeo longo com alguém falando.</p>
         <p class="muted">Ele é transcrito, os melhores trechos viram cortes em <b>9:16</b> e <b>1:1</b>,
-          com legendas e o rosto enquadrado.</p>
+          com legendas e o rosto enquadrado, e a melhor história vira um vídeo longo 16:9.</p>
       </div>
     </section>
   </main>
@@ -103,6 +103,56 @@
           <details class="transcript">
             <summary>Transcrição do trecho</summary>
             <p id="f-text"></p>
+          </details>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="long-editor" class="editor" aria-labelledby="long-editor-title">
+    <form method="dialog" id="long-form">
+      <header class="editor-head">
+        <h2 id="long-editor-title">Vídeo longo</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Fechar">✕</button>
+      </header>
+      <div class="editor-body long-body">
+        <div class="long-left">
+          <div class="players" id="long-player"></div>
+          <div class="thumb-edit">
+            <div id="l-thumb" class="thumb-preview"></div>
+            <div class="fields">
+              <label>Texto da thumbnail (2 a 4 palavras)
+                <input id="l-thumb-text" maxlength="40" placeholder="ELE ADMITIU TUDO">
+              </label>
+              <button type="button" class="btn small" id="l-use-frame">Usar o frame atual do vídeo</button>
+              <p class="muted small" id="l-frame-note"></p>
+            </div>
+          </div>
+        </div>
+        <div class="fields">
+          <label>Título
+            <input id="l-title" maxlength="120" required>
+          </label>
+          <label>Descrição (os capítulos entram sozinhos no fim)
+            <textarea id="l-description" rows="4" maxlength="4000"></textarea>
+          </label>
+          <div>
+            <label class="check"><input type="checkbox" id="l-teaser"> Abertura com o momento mais forte</label>
+            <p class="muted small teaser-text" id="l-teaser-text"></p>
+          </div>
+          <label class="check"><input type="checkbox" id="l-zoom"> Zoom dinâmico a cada corte</label>
+          <label class="check"><input type="checkbox" id="l-captions"> Legendas</label>
+          <details class="transcript" open>
+            <summary>Capítulos</summary>
+            <pre id="l-chapters" class="chapters-pre"></pre>
+          </details>
+          <div class="actions">
+            <button type="button" class="btn ghost" data-close>Cancelar</button>
+            <button type="submit" class="btn primary" id="l-save">Salvar</button>
+          </div>
+          <details class="transcript">
+            <summary>Transcrição</summary>
+            <p id="l-text"></p>
           </details>
         </div>
       </div>

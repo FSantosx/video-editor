@@ -34,6 +34,11 @@ Leva de 5 a 15 minutos, conforme a internet. Precisa de uns 6 GB livres.
 4. **Editar** abre os players lado a lado: título, início e fim, legendas, título na tela e
    enquadramento. Com "Aplicar a todos os formatos" marcado, a mudança vale para o 9:16 e o 1:1 juntos.
 5. **Baixar** salva o MP4, e **📂 Abrir pasta dos cortes** abre a pasta no Explorer.
+6. **Vídeos longos (16:9)** aparecem no topo: de um episódio com 5 minutos ou mais de fala sai
+   um vídeo de 5 a 10 minutos (até 2 por episódio), com abertura no momento mais forte,
+   capítulos e thumbnail 1280x720. Em **Editar** dá para mudar título, descrição, texto da
+   thumbnail e escolher o frame dela pelo player ("Usar o frame atual do vídeo"). Com a
+   `ANTHROPIC_API_KEY`, quem monta a história é o Claude; sem ela, uma heurística.
 
 Para parar, feche a janela preta. Nada sai do seu PC: tudo roda em `127.0.0.1`.
 
@@ -59,7 +64,12 @@ Edite `desktop\config.env` (criado na instalação) e reinicie:
 | `TEASER_ENABLED` | `1` | abertura com o momento mais forte do corte |
 | `LOOP_ENABLED` | `1` | final em loop: termina antes do teaser e emenda no início |
 | `ZOOM_ENABLED` / `ZOOM_PUNCH` | `1` / `1.12` | zoom dinâmico a cada corte e quanto aproxima |
-| `ANTHROPIC_API_KEY` | vazio | o Claude escreve os títulos de gancho (sem chave: heurística) |
+| `ANTHROPIC_API_KEY` | vazio | o Claude escreve os títulos de gancho e monta os vídeos longos (sem chave: heurística) |
+| `LONG_ENABLED` | `1` | gera vídeos longos 16:9 além dos cortes |
+| `LONG_MIN_S` / `LONG_TARGET_S` / `LONG_MAX_S` | `300` / `480` / `600` | duração do vídeo longo, em segundos de fala |
+| `LONG_MAX_PER_VIDEO` | `2` | quantos vídeos longos por episódio |
+| `SOURCE_CREDIT` | vazio | crédito no fim da descrição, ex.: `Corte do Flow Podcast.` |
+| `PUBLISH_LONG_SLOTS` | `19:30` | horário dos vídeos longos na agenda (diferente dos Shorts: 12h, 18h e 21h) |
 | `VIDEO_ENCODER` | `auto` | `libx264` força a CPU |
 | `NVENC_CQ` | `21` | qualidade: menor é melhor e gera arquivo maior (18 a 24) |
 | `WORKERS` | `2` | cortes renderizados ao mesmo tempo |

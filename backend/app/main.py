@@ -27,6 +27,7 @@ from .auth import require_key
 from .publish.routes import router as publish_router
 from .pipeline import render, titles, transcribe
 from .pipeline.edit import apply_window, render_clips, update_duration
+from .pipeline.longform import refresh_long
 from .pipeline.teaser import apply_loop, build_teaser
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -163,11 +164,17 @@ class ShortPatch(BaseModel):
     zoom: bool | None = None
     # aplica também aos outros formatos do mesmo trecho (ex.: o 1:1 do mesmo 9:16)
     sync_group: bool = False
+    # só no vídeo longo: descrição do post, texto e frame (tempo do original) da thumbnail
+    description: str | None = Field(None, max_length=4000)
+    thumb_text: str | None = Field(None, max_length=40)
+    thumb_frame_at: float | None = Field(None, ge=0)
 
 
 @app.patch("/videos/{vid}/shorts/{sid}")
 def patch_short(vid: str, sid: int, patch: ShortPatch, user: dict = Depends(current_user)):
     short = _short_or_404(vid, sid, user)
+    if short.get("kind") == "long":
+        return _patch_long(vid, sid, short, patch)
     meta = store.get_video(vid)["meta"]
     analysis = store.get_analysis(vid)
     words, energy = analysis["words"], analysis.get("energy", [])
@@ -254,6 +261,47 @@ def patch_short(vid: str, sid: int, patch: ShortPatch, user: dict = Depends(curr
     return store.get_short(vid, sid)
 
 
+def _patch_long(vid: str, sid: int, short: dict, patch: ShortPatch) -> dict:
+    """Vídeo longo: título, descrição e thumbnail não pedem render; abertura, zoom e
+    legendas pedem. Os trechos vêm do planejamento (o ajuste de início/fim é dos shorts)."""
+    unsupported = [k for k in ("start", "end", "loop", "cta", "cta_text", "title_overlay", "hook")
+                   if getattr(patch, k) is not None]
+    if unsupported:
+        raise HTTPException(422, f"não se aplica ao vídeo longo: {', '.join(unsupported)}")
+    if patch.teaser and not (short.get("teaser") or {}).get("clips"):
+        raise HTTPException(422, "este vídeo longo não tem abertura (cold open)")
+    if patch.thumb_frame_at is not None and patch.thumb_frame_at > store.get_video(vid)["meta"]["duration"]:
+        raise HTTPException(422, "thumb_frame_at além do fim do vídeo")
+    rerender = any(getattr(patch, k) is not None for k in ("teaser", "zoom", "captions"))
+    new_thumb = patch.thumb_text is not None or patch.thumb_frame_at is not None
+
+    def mutate(s):
+        if patch.title is not None:
+            s["title"] = patch.title.strip()
+        if patch.description is not None:
+            s["description"] = patch.description.strip()
+        if patch.thumb_text is not None:
+            s["thumb_text"] = " ".join(patch.thumb_text.split()).upper()
+        if patch.thumb_frame_at is not None:
+            s["thumb_frame_at"] = patch.thumb_frame_at
+        if patch.teaser is not None:
+            s["teaser"]["enabled"] = patch.teaser
+        if patch.zoom is not None:
+            s["zoom"] = {"enabled": patch.zoom}
+        if patch.captions is not None:
+            s["captions"]["enabled"] = patch.captions
+        refresh_long(s)
+        if rerender:
+            s["render"]["status"] = "pending"
+
+    store.update_short(vid, sid, mutate)
+    if rerender:
+        jobs.submit_render(vid, sid)  # o render refaz a thumbnail junto
+    elif new_thumb and short["render"].get("status") == "done":
+        jobs.submit_thumbnail(vid, sid)
+    return store.get_short(vid, sid)
+
+
 @app.post("/videos/{vid}/shorts/{sid}/render")
 def rerender(vid: str, sid: int, user: dict = Depends(current_user)):
     _short_or_404(vid, sid, user)
@@ -268,8 +316,12 @@ def _short_file(vid: str, sid: int, key: str, media_type: str, user: dict) -> Fi
     if path is None or not path.exists():
         raise HTTPException(404, "ainda não renderizado")
     filename = None
-    if key == "file":  # ex.: corte_2_9x16.mp4
+    if key == "file" and short.get("kind") == "long":
+        filename = f"video_longo_{short.get('group', sid)}.mp4"
+    elif key == "file":  # ex.: corte_2_9x16.mp4
         filename = f"corte_{short.get('group', sid)}_{short.get('format', '9:16').replace(':', 'x')}.mp4"
+    elif key == "thumbnail":
+        filename = f"thumbnail_{short.get('group', sid)}.jpg"
     return FileResponse(path, media_type=media_type, filename=filename)
 
 
@@ -281,6 +333,12 @@ def short_video(vid: str, sid: int, user: dict = Depends(current_user)):
 @app.get("/videos/{vid}/shorts/{sid}/thumb")
 def short_thumb(vid: str, sid: int, user: dict = Depends(current_user)):
     return _short_file(vid, sid, "thumb", "image/jpeg", user)
+
+
+@app.get("/videos/{vid}/shorts/{sid}/thumbnail")
+def long_thumbnail(vid: str, sid: int, user: dict = Depends(current_user)):
+    """Thumbnail 1280x720 do vídeo longo (para enviar ao YouTube)."""
+    return _short_file(vid, sid, "thumbnail", "image/jpeg", user)
 
 
 @app.get("/stats")
@@ -299,6 +357,8 @@ def system():
         "desktop": config.DESKTOP_MODE,
         "formats": config.FORMATS,
         "pipeline_version": config.PIPELINE_VERSION,
+        "long": {"enabled": config.LONG_ENABLED, "min_s": config.LONG_MIN_S,
+                 "max_s": config.LONG_MAX_S},
         "features": {"teaser": config.TEASER_ENABLED, "loop": config.LOOP_ENABLED,
                      "zoom": config.ZOOM_ENABLED, "cta": config.CTA_ENABLED,
                      "titles": "llm" if titles.llm_available() else "heuristic"},

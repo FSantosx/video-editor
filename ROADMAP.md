@@ -13,6 +13,7 @@ Funcionando em produção:
   - faster-whisper (`base`, CPU int8) → seleção heurística → corte de pausas e bastidor →
     reenquadramento 9:16 (OpenCV Haar) → legendas ASS → render ffmpeg
   - API com upload, progresso, edição por PATCH (re-render) e download
+- **Vídeo longo 16:9** (5 a 10 min) com abertura, capítulos e thumbnail, montado pelo Claude
 - **CI** (`.github/workflows/`): testes do backend e build Docker; testes do desktop no Windows
 - **Desktop Windows** (`desktop/`): mesmo backend rodando local com GPU (Whisper `large-v3-turbo`
   em CUDA, render com NVENC), interface web em `localhost:8765`, cortes **9:16 e 1:1** por trecho
@@ -173,6 +174,32 @@ postagem (título copiado + compartilhar com o app do YouTube + marcar como post
 **Modo automático**: OAuth do Google + upload com `publishAt`; só liga com `YOUTUBE_AUDITED=1`,
 porque projetos não auditados têm os envios forçados a privado. **Pendente (do usuário)**:
 criar o projeto no Google Cloud, configurar as variáveis e pedir a auditoria (docs/YOUTUBE.md).
+
+### ✅ Vídeo longo 16:9 — o "Editor" do fluxo de agentes (feito em 2026-12-02)
+
+Decisão: além dos Shorts, **um vídeo de 5 a 10 minutos por dia**, a partir de episódios do
+**Flow Podcast** (o Flow libera cortes, exceto durante as lives). `backend/app/pipeline/longform.py`:
+com `ANTHROPIC_API_KEY`, o Claude lê a transcrição inteira (frases numeradas) e devolve, em JSON
+estruturado, os trechos em ordem (pulando patrocínio, digressão e bastidor), a abertura (cold
+open de 6 a 30s), capítulos, título, descrição, texto da thumbnail, nota e o porquê; o servidor
+valida (duração, capítulos dentro dos trechos, abertura fora do começo). Sem chave, heurística
+do melhor bloco contínuo. O vídeo é um "short" com `kind: "long"` e `format: "16:9"`;
+`render.py` renderiza em pedaços de 40 clips (um vídeo de 8 min tem centenas de cortes de pausa)
+e junta sem recodificar; `thumbnail.py` escolhe o frame com o maior rosto nítido e escreve o
+texto. Capítulos seguem as regras do YouTube (00:00, ≥3, ≥10s). Agenda: `PUBLISH_LONG_SLOTS`
+(19:30), sempre diferente dos Shorts. `PIPELINE_VERSION = 7`.
+
+**Próximos agentes (plano combinado):**
+1. **Crítico**: nota de 0 a 100 com motivos; reprovação por edição volta ao Editor (até 2
+   tentativas), por fonte fraca volta ao Curador. Nas primeiras semanas, aprovação manual na
+   interface, e os votos viram exemplos para o Crítico. Calibrar com o YouTube Analytics (48h).
+2. **Curador**: escolhe o episódio do dia numa lista de fontes autorizadas (Flow Podcast),
+   nunca durante as lives.
+3. **Agendador diário** no PC (Agendador de Tarefas do Windows) e **robô de postagem** com
+   Puppeteer, versão combinada: no PC, login manual uma vez (perfil salvo), sem senha guardada,
+   sem disfarce anti-detecção. Risco aceito pelo dono do canal (viola os termos do YouTube).
+4. **Segundo canal: GTA 6.** Gameplay não tem rosto nem fala contínua: vai precisar de outra
+   seleção (momentos de ação pelo áudio/movimento) e de fonte própria ou autorizada.
 
 ### 0. Gancho do primeiro segundo (ligado à meta: continuaram assistindo de 56% para ≥ 65%)
 

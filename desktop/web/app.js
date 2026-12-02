@@ -1,9 +1,9 @@
-// Interface local do Video Editor: conversa com a mesma API do app Android.
+// Interface local do Video Editor: conversa com a API do backend (mesma do servidor).
 "use strict";
 
 const $ = (sel, root = document) => root.querySelector(sel);
-const FORMAT_LABEL = { "9:16": "9:16 · Shorts/Reels/TikTok", "1:1": "1:1 · Feed" };
-const FORMAT_CLASS = { "9:16": "r916", "1:1": "r11" };
+const FORMAT_LABEL = { "9:16": "9:16 · Shorts/Reels/TikTok", "1:1": "1:1 · Feed", "16:9": "16:9 · Vídeo longo" };
+const FORMAT_CLASS = { "9:16": "r916", "1:1": "r11", "16:9": "r169" };
 const STEP_LABEL = {
   probe: "Preparando o vídeo", audio: "Extraindo o áudio", transcribe: "Transcrevendo a fala",
   analyze: "Analisando o áudio", select: "Escolhendo os melhores trechos",
@@ -79,7 +79,7 @@ async function loadSystem() {
   $("#system").innerHTML = [
     `<span class="chip ${gpu ? "good" : "warn"}" title="Onde roda a transcrição">Whisper ${esc(s.whisper_model)} · ${gpu ? "GPU" : s.whisper_device === "auto" ? "GPU/CPU" : "CPU"}</span>`,
     `<span class="chip ${nvenc ? "good" : ""}" title="Encoder de vídeo">${nvenc ? "NVENC (GPU)" : "x264 (CPU)"}</span>`,
-    `<span class="chip">${s.formats.join(" + ")}</span>`,
+    `<span class="chip">${[...s.formats, s.long?.enabled && `longo ${Math.round(s.long.min_s / 60)}–${Math.round(s.long.max_s / 60)} min`].filter(Boolean).join(" + ")}</span>`,
     `<span class="chip" title="Versão do pipeline de edição">v${s.pipeline_version ?? "?"} · ${
       [s.features?.teaser && "teaser", s.features?.zoom && "zoom", s.features?.loop && "loop",
        s.features?.titles === "llm" ? "gancho IA" : "gancho"].filter(Boolean).join(" · ")}</span>`,
@@ -156,9 +156,10 @@ function renderDetail() {
   if (!v) {
     if (state.currentId && state.videos.length) select(null);
     state.lastDetailKey = "";
-    el.innerHTML = `<div class="empty"><p>Envie um vídeo longo com alguém falando.</p>
+    el.innerHTML = `<div class="empty"><p>Envie um episódio ou vídeo longo com alguém falando.</p>
       <p class="muted">Ele é transcrito, os melhores trechos viram cortes em <b>${
-        esc((state.system?.formats ?? ["9:16", "1:1"]).join("</b> e <b>"))}</b>, com legendas e o rosto enquadrado.</p></div>`;
+        esc((state.system?.formats ?? ["9:16", "1:1"]).join("</b> e <b>"))}</b>, com legendas e o rosto enquadrado${
+        state.system?.long?.enabled ? ", e a melhor história vira um <b>vídeo longo 16:9</b> com abertura, capítulos e thumbnail" : ""}.</p></div>`;
     return;
   }
   const key = JSON.stringify(v);
@@ -198,7 +199,58 @@ function renderDetail() {
     el.innerHTML = `${head}<p class="muted">Nenhum trecho com fala suficiente foi encontrado.</p>`;
     return;
   }
-  el.innerHTML = head + `<div class="groups">${groupShorts(v).map((g) => renderGroup(v, g)).join("")}</div>`;
+  const groups = groupShorts(v);
+  const longs = groups.filter((g) => g[0].kind === "long");
+  const shorts = groups.filter((g) => g[0].kind !== "long");
+  el.innerHTML = head
+    + (longs.length ? `<h3 class="section-title">Vídeos longos · 16:9</h3>
+        <div class="groups long">${longs.map((g) => renderLong(v, g[0])).join("")}</div>` : "")
+    + (shorts.length ? `${longs.length ? `<h3 class="section-title">Shorts</h3>` : ""}
+        <div class="groups">${shorts.map((g) => renderGroup(v, g)).join("")}</div>` : "");
+}
+
+const tsLabel = (t) => { const x = Math.floor(t); const h = Math.floor(x / 3600);
+  const mm = String(Math.floor((x % 3600) / 60)).padStart(2, "0"), ss = String(x % 60).padStart(2, "0");
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`; };
+
+function longThumbUrl(v, s) {
+  const r = s.render;
+  if (r.thumbnail) return `/videos/${v.id}/shorts/${s.id}/thumbnail?f=${encodeURIComponent(r.thumbnail)}`;
+  return r.version ? `/videos/${v.id}/shorts/${s.id}/thumb?v=${r.version}` : "";
+}
+
+function renderLong(v, s) {
+  const r = s.render, ver = r.version ?? 0;
+  const url = longThumbUrl(v, s);
+  let overlay = "";
+  if (isRendering(s)) {
+    overlay = `<div class="overlay">${r.status === "rendering" ? `Renderizando ${Math.round(r.progress * 100)}%` : "Na fila"}</div>`;
+  } else if (r.status === "error") {
+    overlay = `<div class="overlay">Erro no render</div>`;
+  }
+  const chapters = s.chapter_marks ?? [];
+  return `<article class="group long-card">
+    <button class="thumb r169" data-edit-long="${s.id}" aria-label="Abrir vídeo longo">
+      ${url ? `<img src="${url}" alt="" loading="lazy">` : ""}${overlay}<span class="badge">${fmtTime(s.duration)}</span>
+    </button>
+    <div class="long-info">
+      <div class="group-head"><h3>${esc(s.title)}</h3><span class="score" title="Nota do planejamento">🔥 ${s.score}</span></div>
+      ${s.why ? `<p class="muted small">${esc(s.why)}</p>` : ""}
+      <div class="fx-chips">${[
+        s.teaser?.enabled && "abertura forte",
+        s.zoom?.enabled && "zoom",
+        s.captions?.enabled && "legendas",
+        s.titles_source === "llm" ? "editado pelo Claude" : "heurística",
+      ].filter(Boolean).map((t) => `<span class="fx">${esc(t)}</span>`).join("")}</div>
+      ${chapters.length ? `<ol class="chapters">${chapters.map((c) => `<li><span>${tsLabel(c.t)}</span> ${esc(c.title)}</li>`).join("")}</ol>`
+        : `<p class="muted small">Sem capítulos (o YouTube pede 3 ou mais, com 10s cada).</p>`}
+      <div class="group-actions">
+        <button class="btn small" data-edit-long="${s.id}">Editar</button>
+        ${ver ? `<a class="btn small" href="/videos/${v.id}/shorts/${s.id}/video?v=${ver}" download>Baixar vídeo</a>` : ""}
+        ${r.thumbnail ? `<a class="btn small" href="/videos/${v.id}/shorts/${s.id}/thumbnail?f=${encodeURIComponent(r.thumbnail)}" download>Baixar thumbnail</a>` : ""}
+      </div>
+    </div>
+  </article>`;
 }
 
 function renderGroup(v, shorts) {
@@ -245,8 +297,103 @@ $("#detail").addEventListener("click", async (e) => {
       await api(`/videos/${v.id}/reanalyze`, { method: "POST" });
       refresh();
     } catch (err) { toast(err.message, true); }
+  } else if (e.target.closest("[data-edit-long]")) {
+    openLongEditor(v, Number(e.target.closest("[data-edit-long]").dataset.editLong));
   } else if (e.target.closest("[data-edit]")) {
     openEditor(v, Number(e.target.closest("[data-edit]").dataset.edit));
+  }
+});
+
+// ---------- editor do vídeo longo ----------
+const longEditor = $("#long-editor");
+const lf = {
+  title: $("#l-title"), description: $("#l-description"), thumbText: $("#l-thumb-text"),
+  teaser: $("#l-teaser"), zoom: $("#l-zoom"), captions: $("#l-captions"),
+};
+let longEditing = null;  // {videoId, short, frameAt}
+
+function renderedClips(s) {
+  return [...(s.teaser?.enabled ? s.teaser.clips : []), ...s.clips];
+}
+
+// tempo do vídeo final -> tempo do original (para escolher o frame da thumbnail)
+function sourceTime(s, t) {
+  let acc = 0;
+  for (const c of renderedClips(s)) {
+    const d = c.out - c.in;
+    if (t <= acc + d) return c.in + (t - acc);
+    acc += d;
+  }
+  const last = s.clips[s.clips.length - 1];
+  return last ? last.out : 0;
+}
+
+function openLongEditor(video, shortId) {
+  const s = video.shorts.find((x) => x.id === shortId);
+  longEditing = { videoId: video.id, short: s, frameAt: null };
+  const ver = s.render.version ?? 0;
+  $("#long-editor-title").textContent = `Vídeo longo · ${s.title}`;
+  $("#long-player").innerHTML = ver
+    ? `<video class="v169" src="/videos/${video.id}/shorts/${s.id}/video?v=${ver}" controls preload="metadata"></video>`
+    : `<div class="thumb r169 v169">Ainda não renderizado</div>`;
+  const url = longThumbUrl(video, s);
+  $("#l-thumb").innerHTML = url ? `<img src="${url}" alt="Thumbnail atual">` : "";
+  $("#l-frame-note").textContent = "";
+  lf.title.value = s.title;
+  lf.description.value = s.description ?? "";
+  lf.thumbText.value = s.thumb_text ?? "";
+  lf.teaser.checked = Boolean(s.teaser?.enabled);
+  lf.teaser.disabled = !s.teaser?.clips?.length;
+  $("#l-teaser-text").textContent = s.teaser?.text ? `“${s.teaser.text}”` : "Sem abertura: não achei um momento forte de 6 a 30s.";
+  lf.zoom.checked = Boolean(s.zoom?.enabled);
+  lf.captions.checked = Boolean(s.captions?.enabled);
+  $("#l-chapters").textContent = (s.chapter_marks ?? []).map((c) => `${tsLabel(c.t)} ${c.title}`).join("\n")
+    || "Sem capítulos.";
+  $("#l-text").textContent = s.text;
+  longEditor.showModal();
+}
+
+$("#l-use-frame").addEventListener("click", () => {
+  const player = $("#long-player video");
+  if (!player || !longEditing) return;
+  longEditing.frameAt = Math.round(sourceTime(longEditing.short, player.currentTime) * 100) / 100;
+  $("#l-frame-note").textContent = `Frame de ${fmtTime(player.currentTime)} escolhido (salve para gerar).`;
+});
+
+longEditor.addEventListener("click", (e) => {
+  if (e.target.closest("[data-close]") || e.target === longEditor) longEditor.close();
+});
+longEditor.addEventListener("close", () => {
+  for (const v of longEditor.querySelectorAll("video")) v.pause();
+  $("#long-player").innerHTML = "";
+  longEditing = null;
+});
+
+$("#long-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const { videoId, short: s, frameAt } = longEditing;
+  const patch = {};
+  if (lf.title.value.trim() !== s.title) patch.title = lf.title.value.trim();
+  if (lf.description.value.trim() !== (s.description ?? "")) patch.description = lf.description.value.trim();
+  const thumb = lf.thumbText.value.trim().replace(/\s+/g, " ").toUpperCase();
+  if (thumb !== (s.thumb_text ?? "")) patch.thumb_text = thumb;
+  if (frameAt !== null) patch.thumb_frame_at = frameAt;
+  if (!lf.teaser.disabled && lf.teaser.checked !== Boolean(s.teaser?.enabled)) patch.teaser = lf.teaser.checked;
+  if (lf.zoom.checked !== Boolean(s.zoom?.enabled)) patch.zoom = lf.zoom.checked;
+  if (lf.captions.checked !== Boolean(s.captions?.enabled)) patch.captions = lf.captions.checked;
+  if (!Object.keys(patch).length) { longEditor.close(); return; }
+  const rerender = ["teaser", "zoom", "captions"].some((k) => k in patch);
+  $("#l-save").disabled = true;
+  try {
+    await api(`/videos/${videoId}/shorts/${s.id}`, { method: "PATCH", body: JSON.stringify(patch) });
+    longEditor.close();
+    toast(rerender ? "Salvo! Gerando o vídeo de novo…" : ("thumb_text" in patch || "thumb_frame_at" in patch)
+      ? "Salvo! Gerando a thumbnail…" : "Salvo!");
+    refresh();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    $("#l-save").disabled = false;
   }
 });
 

@@ -6,6 +6,7 @@ recebe as legendas ASS e o áudio é normalizado para o padrão das redes (-14 L
 Uma única codificação = qualidade melhor e mais rápido do que cortar e juntar.
 """
 import logging
+import shutil
 import subprocess
 from functools import lru_cache
 from pathlib import Path
@@ -17,6 +18,7 @@ from .media import FFmpegError, run
 
 log = logging.getLogger("render")
 AUDIO_FADE_S = 0.02  # evita estalos nos cortes
+LONG_CHUNK_CLIPS = 40  # clips por ffmpeg no vídeo longo (cada clip abre um decodificador)
 FACE_Y = 0.38  # recorte vertical (vídeo em pé -> 1:1): rostos ficam no terço de cima
 
 
@@ -92,9 +94,13 @@ def _codec_args() -> list[str]:
 
 
 def build_command(source: Path, short: dict, meta: dict, ass_name: str | None,
-                  out_path: Path) -> list[str]:
-    clips = render_clips(short)
-    zooms = clip_zooms(short)
+                  out_path: Path, clips: list[dict] | None = None,
+                  zooms: list[float] | None = None, first_idx: int = 0,
+                  chunk: bool = False) -> list[str]:
+    """Comando ffmpeg do corte. Com chunk=True gera um pedaço do vídeo longo (clips dados,
+    áudio PCM sem normalizar, MKV): os pedaços são juntados depois sem recodificar o vídeo."""
+    clips = render_clips(short) if clips is None else clips
+    zooms = clip_zooms(short) if zooms is None else zooms
     cmd = ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-progress", "pipe:1", "-nostats"]
     for c in clips:
         cmd += ["-ss", f"{c['in']:.3f}", "-t", f"{c['out'] - c['in']:.3f}", "-i", str(source)]
@@ -102,7 +108,7 @@ def build_command(source: Path, short: dict, meta: dict, ass_name: str | None,
     parts = []
     for i, c in enumerate(clips):
         dur = c["out"] - c["in"]
-        parts.append(_video_chain(i, short, meta, i, zoom=zooms[i]))
+        parts.append(_video_chain(i, short, meta, first_idx + i, zoom=zooms[i]))
         parts.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,"
                      f"afade=t=in:d={AUDIO_FADE_S},"
                      f"afade=t=out:st={max(dur - AUDIO_FADE_S, 0):.3f}:d={AUDIO_FADE_S},"
@@ -113,11 +119,15 @@ def build_command(source: Path, short: dict, meta: dict, ass_name: str | None,
         parts.append(f"[vc]subtitles={ass_name}[vout]")
     else:
         parts.append("[vc]null[vout]")
-    parts.append("[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
+    if chunk:
+        parts.append("[ac]anull[aout]")
+        audio = ["-c:a", "pcm_s16le", "-f", "matroska"]
+    else:
+        parts.append("[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
+        audio = ["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]
 
     cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]", "-map", "[aout]",
-            *_codec_args(),
-            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out_path)]
+            *_codec_args(), *audio, str(out_path)]
     return cmd
 
 
@@ -151,9 +161,12 @@ def render_short(source: Path, short: dict, meta: dict, words: list[dict],
     W, H = out_size(short)
 
     ass_name = None
-    cta = short.get("cta") or {}  # shorts antigos não têm o campo
+    cta = short.get("cta") or {}
+    if short.get("kind") == "long":  # legendas do longo são feitas por pedaço
+        cta = {}  # shorts antigos não têm o campo
     cta_text = cta.get("text") if cta.get("enabled") else None
-    if short["captions"]["enabled"] or short["title_overlay"]["enabled"] or cta_text:
+    if short.get("kind") != "long" and (short["captions"]["enabled"]
+                                        or short["title_overlay"]["enabled"] or cta_text):
         out_words = map_words_to_output(words, render_clips(short))
         overlay_on = short["title_overlay"]["enabled"]
         title = short["title"] if overlay_on else None
@@ -169,19 +182,12 @@ def render_short(source: Path, short: dict, meta: dict, words: list[dict],
 
     tmp = out_dir / f".tmp_{mp4}"
     total = short["duration"]
-    try:
-        _run_ffmpeg(build_command(source.resolve(), short, meta, ass_name, tmp.name),
-                    out_dir, total, on_progress)
-    except FFmpegError:
-        tmp.unlink(missing_ok=True)
-        if video_encoder() != "h264_nvenc":
-            raise
-        # NVENC pode falhar (driver antigo, sessões esgotadas): tenta de novo na CPU
-        log.warning("NVENC falhou no short %s; refazendo com libx264", sid)
-        nvenc_available.cache_clear()
-        config.VIDEO_ENCODER = "libx264"
-        _run_ffmpeg(build_command(source.resolve(), short, meta, ass_name, tmp.name),
-                    out_dir, total, on_progress)
+    if short.get("kind") == "long":
+        _render_long(source.resolve(), short, meta, words, out_dir, tmp, on_progress)
+    else:
+        _with_cpu_fallback(lambda: _run_ffmpeg(
+            build_command(source.resolve(), short, meta, ass_name, tmp.name),
+            out_dir, total, on_progress), tmp, sid)
     tmp.replace(out_dir / mp4)
 
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{min(1.5, total / 2):.2f}",
@@ -189,6 +195,66 @@ def render_short(source: Path, short: dict, meta: dict, words: list[dict],
          str(out_dir / jpg)])
     _remove_old_versions(out_dir, sid, keep=stem)
     return {"file": mp4, "thumb": jpg}
+
+
+def _with_cpu_fallback(encode, tmp: Path, sid) -> None:
+    try:
+        encode()
+    except FFmpegError:
+        tmp.unlink(missing_ok=True)
+        if video_encoder() != "h264_nvenc":
+            raise
+        # NVENC pode falhar (driver antigo, sessões esgotadas): tenta de novo na CPU
+        log.warning("NVENC falhou no corte %s; refazendo com libx264", sid)
+        nvenc_available.cache_clear()
+        config.VIDEO_ENCODER = "libx264"
+        encode()
+
+
+def _render_long(source: Path, short: dict, meta: dict, words: list[dict], out_dir: Path,
+                 tmp: Path, on_progress) -> None:
+    """Vídeo longo: centenas de clips não cabem num ffmpeg só (cada clip é uma entrada,
+    com um decodificador aberto). Renderiza em pedaços de LONG_CHUNK_CLIPS clips (vídeo
+    codificado uma única vez, áudio PCM), junta com o concat sem recodificar o vídeo e
+    normaliza o áudio do todo, para o volume não mudar entre os pedaços."""
+    clips, zooms = render_clips(short), clip_zooms(short)
+    total = sum(c["out"] - c["in"] for c in clips) or 1.0
+    W, H = out_size(short)
+    sid = short["id"]
+    work = out_dir / f".long_{sid}"
+    work.mkdir(parents=True, exist_ok=True)
+    names, done = [], 0.0
+    try:
+        for k in range(0, len(clips), LONG_CHUNK_CLIPS):
+            part_clips = clips[k: k + LONG_CHUNK_CLIPS]
+            part_dur = sum(c["out"] - c["in"] for c in part_clips)
+            name = f"part_{k // LONG_CHUNK_CLIPS:04d}.mkv"
+            ass_name = None
+            if short["captions"]["enabled"]:
+                ass_name = f"part_{k // LONG_CHUNK_CLIPS:04d}.ass"
+                (work / ass_name).write_text(build_ass(
+                    map_words_to_output(words, part_clips), None, 0, captions=True,
+                    size=(W, H), total=part_dur), encoding="utf-8")
+
+            def progress(f, base=done, span=part_dur):
+                if on_progress:
+                    on_progress(min(0.97, (base + f * span) / total))
+
+            part_tmp = work / name
+            _with_cpu_fallback(lambda: _run_ffmpeg(
+                build_command(source, short, meta, ass_name, part_tmp.name, clips=part_clips,
+                              zooms=zooms[k: k + LONG_CHUNK_CLIPS], first_idx=k, chunk=True),
+                work, part_dur, progress), part_tmp, sid)
+            names.append(name)
+            done += part_dur
+        (work / "list.txt").write_text("".join(f"file '{n}'\n" for n in names),
+                                       encoding="utf-8")
+        run(["ffmpeg", "-y", "-hide_banner", "-v", "error", "-f", "concat", "-safe", "0",
+             "-i", str(work / "list.txt"), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
+             "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
+             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", str(tmp)])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _remove_old_versions(out_dir: Path, sid: int, keep: str) -> None:

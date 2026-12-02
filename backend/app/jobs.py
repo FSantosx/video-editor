@@ -12,7 +12,9 @@ from pathlib import Path
 
 from . import config, store
 from .pipeline import media
-from .pipeline.edit import build_short, render_clips
+from .pipeline.edit import build_short, main_clips, render_clips
+from .pipeline.longform import build_long, plan_long_videos, refresh_long
+from .pipeline.thumbnail import make_thumbnail
 from .pipeline.teaser import apply_loop, build_teaser
 from .pipeline.titles import generate_titles
 from .pipeline.reframe import compute_reframe
@@ -99,29 +101,38 @@ def analyze_video(vid: str) -> None:
                for c in candidates]
     # Títulos de gancho (Claude se houver chave; senão heurística), uma chamada por vídeo
     video = store.get_video(vid)
+    context = Path(video["filename"]).stem.replace("_", " ")
     titles = generate_titles(
         [{"text": c["text"], "teaser": t["text"] or None} for c, t in zip(candidates, teasers)],
-        context=Path(video["filename"]).stem.replace("_", " "))
+        context=context)
     for cand, t in zip(candidates, titles):
         cand.update(title=t["title"], hook=t["hook"], titles_source=t["source"])
     # Um short por formato para cada trecho; o group liga as versões do mesmo trecho
-    shorts, next_id = [], 1
+    shorts, next_id, group = [], 1, 0
     for group, (cand, teaser) in enumerate(zip(candidates, teasers), start=1):
         for fmt in config.FORMATS:
             short = build_short(next_id, cand, words, fmt=fmt, group=group, teaser=teaser)
             apply_loop(short)
             shorts.append(short)
             next_id += 1
+    # Vídeos longos (16:9, 5-10 min) do mesmo episódio
+    longs = []
+    if config.LONG_ENABLED:
+        for plan in plan_long_videos(words, analysis["energy"], context=context):
+            group += 1
+            longs.append(build_long(next_id, plan, words, group))
+            next_id += 1
+    shorts += longs
     store.save_shorts(vid, shorts)
     store.update_video(vid, status="ready", step=None, progress=1.0,
                        pipeline_version=config.PIPELINE_VERSION,
                        language=analysis.get("language"),
                        analysis_seconds=round(time.time() - t0, 1))
-    log.info("vídeo %s analisado em %.1fs: %d trechos, %d shorts",
-             vid, time.time() - t0, len(candidates), len(shorts))
+    log.info("vídeo %s analisado em %.1fs: %d trechos, %d cortes, %d longos",
+             vid, time.time() - t0, len(candidates), len(shorts) - len(longs), len(longs))
 
-    # Primeiro todos do formato principal, para o usuário já ter o que ver
-    for fmt in config.FORMATS:
+    # Primeiro todos do formato principal, para o usuário já ter o que ver; longos por último
+    for fmt in config.FORMATS + ["16:9"]:
         for s in shorts:
             if s["format"] == fmt:
                 submit_render(vid, s["id"])
@@ -139,6 +150,10 @@ def render(vid: str, sid: int) -> None:
         store.update_short(vid, sid, lambda s: s["render"].update(**kw))
 
     set_status(status="rendering", progress=0.0)
+    if short.get("kind") == "long":  # capítulos no tempo final (o teaser pode ter mudado)
+        refresh_long(short)
+        store.update_short(vid, sid, lambda s: s.update(duration=short["duration"],
+                                                         chapter_marks=short["chapter_marks"]))
     if short["reframe"]["mode"] == "auto":
         reframe = _sibling_reframe(vid, short, meta) or compute_reframe(
             src, render_clips(short), meta["width"], meta["height"], target_aspect=_aspect(short))
@@ -154,10 +169,46 @@ def render(vid: str, sid: int) -> None:
 
     result = render_short(src, short, meta, words, store.video_dir(vid) / "shorts", on_progress,
                           version=version + 1)
+    extra = {}
+    if short.get("kind") == "long":
+        extra["thumbnail"] = _make_yt_thumbnail(vid, short, meta, version + 1)
     set_status(status="done", progress=1.0, file=result["file"], thumb=result["thumb"],
-               version=version + 1, seconds=round(time.time() - t0, 1))
+               version=version + 1, seconds=round(time.time() - t0, 1), **extra)
     log.info("short %s/%s (%s) renderizado em %.1fs", vid, sid, short.get("format"),
              time.time() - t0)
+
+
+def _make_yt_thumbnail(vid: str, short: dict, meta: dict, version: int) -> str | None:
+    """Thumbnail 1280x720 do vídeo longo. Falhar aqui não derruba o render."""
+    out_dir = store.video_dir(vid) / "shorts"
+    # carimbo no nome: refazer só a thumbnail gera arquivo novo (sem cache velho no navegador)
+    name = f"yt_{short['id']}_v{version}_{int(time.time() * 1000) % 10**8}.jpg"
+    try:
+        make_thumbnail(store.source_path(vid), main_clips(short), meta,
+                       short.get("thumb_text", ""), out_dir / name,
+                       frame_at=short.get("thumb_frame_at"))
+    except Exception:
+        log.warning("thumbnail do corte %s/%s falhou\n%s", vid, short["id"],
+                    traceback.format_exc())
+        return None
+    for old in out_dir.glob(f"yt_{short['id']}_v*.jpg"):
+        if old.name != name:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+    return name
+
+
+def submit_thumbnail(vid: str, sid: int) -> None:
+    """Refaz só a thumbnail (mudou o texto), sem renderizar o vídeo de novo."""
+    def job():
+        short = store.get_short(vid, sid)
+        version = short["render"].get("version", 0)
+        name = _make_yt_thumbnail(vid, short, store.get_video(vid)["meta"], version)
+        if name:
+            store.update_short(vid, sid, lambda s: s["render"].update(thumbnail=name))
+    _pool.submit(job)
 
 
 def submit_upload(item_id: str) -> None:
@@ -196,8 +247,11 @@ def upload_to_youtube(item_id: str) -> None:
             queue.update_item(item_id, progress=round(f, 2))
 
     publish_at = item["slot_at"] if config.YOUTUBE_AUDITED else None
+    thumb = short["render"].get("thumbnail")
+    thumb_path = store.video_dir(item["video_id"]) / "shorts" / thumb if thumb else None
     yt_id = youtube.upload(item.get("owner", "principal"), path, item["title"],
-                           item["description"], item["tags"], publish_at, on_progress)
+                           item["description"], item["tags"], publish_at, on_progress,
+                           thumbnail=thumb_path if thumb_path and thumb_path.exists() else None)
     queue.update_item(item_id, status="uploaded", youtube_id=yt_id, progress=1.0,
                       uploaded_at=time.time(), scheduled_on_youtube=bool(publish_at))
     log.info("corte %s/%s enviado ao YouTube: %s (agendado=%s)", item["video_id"],

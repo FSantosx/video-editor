@@ -162,7 +162,7 @@ def status(owner: str = PRINCIPAL_ID) -> dict:
 # ---------------------------------------------------------------- upload
 
 def upload(owner: str, path, title: str, description: str, tags: list[str], publish_at: str | None,
-           on_progress=None) -> str:
+           on_progress=None, thumbnail=None) -> str:
     """Envia o MP4. Com publish_at, fica privado até o horário e o YouTube publica sozinho.
 
     Retorna o id do vídeo no YouTube.
@@ -197,7 +197,25 @@ def upload(owner: str, path, title: str, description: str, tags: list[str], publ
         if reason in ("quotaExceeded", "uploadLimitExceeded"):
             raise YouTubeError("limite diário de envios do YouTube atingido; tente amanhã")
         raise YouTubeError(f"YouTube recusou o envio ({exc.status_code} {reason})".strip())
+    if thumbnail:
+        set_thumbnail(owner, response["id"], thumbnail)
     return response["id"]
+
+
+def set_thumbnail(owner: str, video_id: str, path) -> bool:
+    """Thumbnail personalizada. O YouTube só aceita de canal verificado (por telefone):
+    se recusar, o vídeo continua no ar com a thumbnail automática."""
+    from googleapiclient.http import MediaFileUpload
+
+    try:
+        _service(owner).thumbnails().set(
+            videoId=video_id, media_body=MediaFileUpload(str(path), mimetype="image/jpeg")
+        ).execute()
+        return True
+    except Exception as exc:
+        log.warning("thumbnail recusada para %s (%s): verifique o canal em "
+                    "youtube.com/verify", video_id, exc)
+        return False
 
 
 # ---------------------------------------------------------------- util
