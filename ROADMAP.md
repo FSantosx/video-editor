@@ -289,6 +289,9 @@ Opções, da mais simples para a mais complexa:
 
 ## Como retomar
 
+O projeto fica no PC do dono em **`E:\code\projects\video-editor`** (Windows), onde estão o
+`desktop\config.env` e os vídeos. Resumo para o Claude em `CLAUDE.md`.
+
 1. Abrir um codespace (ou clonar) e rodar os testes: `cd backend && python -m pytest -q`
    e os testes do desktop (`desktop/scripts/selftest.py`, rodam no CI do Windows).
 2. Escolher um item acima e criar uma branch.
