@@ -1,14 +1,14 @@
 # Publicação no YouTube
 
-O app tem uma **agenda de publicação** com dois modos:
+O servidor tem uma **agenda de publicação** (API abaixo) com dois modos:
 
 | Modo | Quando | Como funciona |
 |---|---|---|
-| **Assistido** | Sempre disponível (padrão) | Você agenda os cortes e eles entram nos próximos horários livres (12h, 18h e 21h, editáveis). No horário, o **celular avisa** com um lembrete; o toque abre a tela de postagem: o título já vai copiado, o compartilhamento abre com o vídeo e você escolhe o YouTube. Depois é só marcar como postado. |
-| **Automático (API)** | Canal conectado **e** auditoria do Google aprovada | Ao agendar, o servidor já envia o vídeo com publicação programada (`publishAt`). O próprio YouTube publica no horário, sem precisar do celular nem do servidor ligados. |
+| **Assistido** | Sempre disponível (padrão) | Você agenda os cortes e eles entram nos próximos horários livres (12h, 18h e 21h, editáveis), com título, descrição e hashtags prontos. Você posta pelo YouTube (app ou Studio) e marca como postado (`PATCH status=posted`). |
+| **Automático (API)** | Canal conectado **e** auditoria do Google aprovada | Ao agendar, o servidor já envia o vídeo com publicação programada (`publishAt`). O próprio YouTube publica no horário, sem precisar do servidor ligado. |
 
-Os lembretes do modo assistido são agendados **no próprio celular**, então funcionam mesmo
-com o servidor do Railway "dormindo".
+Os lembretes no celular eram feitos pelo app Android, que foi removido do repositório.
+Cada conta (chave de acesso) tem a própria agenda, horários e canal conectado.
 
 ## Por que existe o modo assistido: a auditoria do Google
 
@@ -17,8 +17,8 @@ auditoria de conformidade do Google** só conseguem enviar vídeos **privados**:
 ignora o pedido de público ou programado. Segundo relatos, vídeos travados assim não podem
 ser liberados depois, só reenviados. A auditoria é gratuita, mas leva de semanas a meses.
 
-Por isso o modo automático só liga com `YOUTUBE_AUDITED=1`. Até lá, o app permite um
-**envio de teste** (sai privado) para conferir a conexão.
+Por isso o modo automático só liga com `YOUTUBE_AUDITED=1`. Até lá, existe o
+**envio de teste** (`POST /publish/queue/{id}/upload`, sai privado) para conferir a conexão.
 
 ## Passo a passo
 
@@ -48,13 +48,19 @@ Por isso o modo automático só liga com `YOUTUBE_AUDITED=1`. Até lá, o app pe
 | `PUBLIC_URL` | `https://video-editor-production-2735.up.railway.app` |
 | `YOUTUBE_AUDITED` | `0` (mude para `1` quando a auditoria for aprovada) |
 | `YOUTUBE_CATEGORY_ID` | opcional; padrão `25` (Notícias e política). `22` = Pessoas e blogs, `24` = Entretenimento |
-| `PUBLISH_SLOTS` | opcional; padrão `12:00,18:00,21:00` (também dá para mudar pelo app) |
+| `PUBLISH_SLOTS` | opcional; padrão `12:00,18:00,21:00` (também dá para mudar por conta em `PUT /publish/settings`) |
 | `PUBLISH_TZ` | opcional; padrão `America/Sao_Paulo` |
 
 ### 3. Conectar o canal
 
-No app: **Agenda → ⚙ → Conectar canal**. O login do Google abre no navegador; autorize com
-a conta do canal e volte ao app. A tela mostra "Conectado: nome do canal".
+Abra no navegador, com a chave da conta:
+
+```
+https://video-editor-production-2735.up.railway.app/youtube/connect?redirect=true&key=SUA_CHAVE
+```
+
+O login do Google abre; autorize com a conta do canal. A página final mostra
+"Canal conectado". Confira em `GET /youtube/status`.
 
 ### 4. Pedir a auditoria
 
@@ -75,7 +81,7 @@ agendar um corte já o envia ao YouTube com o horário programado.
 - **Cota diária:** as fontes divergem (de cerca de 6 a 100 envios por dia na cota padrão).
   Isso cobre a meta de 2 a 3 Shorts por dia. Se estourar, o item fica com
   "limite diário de envios do YouTube atingido; tente amanhã".
-- **Título:** até 100 caracteres. **Descrição:** até 5.000 (o app inclui trecho, chamada
+- **Título:** até 100 caracteres. **Descrição:** até 5.000 (o servidor inclui trecho, chamada
   para comentar e hashtags, com `#shorts`).
 - **Shorts:** vídeo vertical de até 3 minutos já é classificado como Short pelo YouTube.
 

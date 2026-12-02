@@ -1,10 +1,11 @@
 # Video Editor: shorts automáticos
 
-Envie um vídeo longo pelo app Android e receba shorts verticais (9:16) de 30 a 60 segundos,
-já cortados, com legendas animadas e o rosto de quem fala enquadrado.
+Envie um vídeo longo e receba shorts verticais (9:16) de 30 a 60 segundos, já cortados, com
+legendas animadas e o rosto de quem fala enquadrado. Roda no PC com Windows (interface no
+navegador, com GPU) ou como API no Railway.
 
 ```
-App Flutter (Android)  ──upload──►  API FastAPI (Railway)
+Interface do PC / cliente HTTP  ──upload──►  API FastAPI (PC ou Railway)
         ▲                               │ 1. transcrição (faster-whisper, timestamps por palavra)
         │                               │ 2. seleção dos melhores trechos (heurística)
         │                               │ 3. corte de pausas, hesitações e frases de bastidor
@@ -14,7 +15,7 @@ App Flutter (Android)  ──upload──►  API FastAPI (Railway)
 ```
 
 O coração do sistema é o **JSON de edição** de cada short: o vídeo original nunca é alterado,
-o app edita o JSON (título, início/fim, legendas, enquadramento) e o servidor renderiza de novo.
+a interface edita o JSON (título, início/fim, legendas, enquadramento) e o servidor renderiza de novo.
 
 ```json
 {
@@ -32,10 +33,9 @@ o app edita o JSON (título, início/fim, legendas, enquadramento) e o servidor 
 | Pasta | O que tem |
 |---|---|
 | `backend/` | API FastAPI, pipeline de vídeo, Dockerfile e `railway.json` |
-| `mobile/` | App Flutter (Android, com iOS de brinde) |
-| `docs/YOUTUBE.md` | Agenda de publicação no YouTube: modo assistido (lembretes) e automático (API), Google Cloud e auditoria |
+| `docs/YOUTUBE.md` | Agenda de publicação no YouTube: modo assistido e automático (API), Google Cloud e auditoria |
 | `desktop/` | Versão para rodar no PC com Windows e GPU NVIDIA, com interface no navegador e cortes 9:16 + 1:1. Veja o [desktop/README.md](desktop/README.md) |
-| `.github/workflows/` | Testes do backend e build do APK a cada push |
+| `.github/workflows/` | Testes do backend (Linux) e do desktop (Windows) a cada push |
 
 ---
 
@@ -70,15 +70,14 @@ Testes: `python -m pytest -q`
 2. Em **Settings → Source**, defina **Root Directory** = `backend`. O Railway usa o `Dockerfile`
    e o `railway.json` dessa pasta.
 3. Em **Variables**, defina:
-   - `API_KEY`: uma senha longa, que você também coloca no app. **Obrigatória**, senão a API fica aberta.
+   - `API_KEY`: uma senha longa, enviada no header `X-API-Key`. **Obrigatória**, senão a API fica aberta.
    - Recomendada: `ANTHROPIC_API_KEY`, para o Claude escrever os títulos de gancho
      (console.anthropic.com). Sem ela, uma heurística monta os ganchos.
    - Opcionais: `WHISPER_MODEL` (`base` por padrão; `small` transcreve melhor e é cerca de 3x mais lento),
      `MAX_SHORTS` (5), `SHORT_MIN_S` (30), `SHORT_MAX_S` (60), `WORKERS` (1).
 4. Clique com o botão direito no serviço → **Attach Volume**, com mount path `/data`.
    Sem volume, os vídeos somem a cada deploy.
-5. Em **Settings → Networking → Generate Domain**, gere a URL `https://<algo>.up.railway.app`,
-   que vai no app.
+5. Em **Settings → Networking → Generate Domain**, gere a URL `https://<algo>.up.railway.app`.
 
 Se mudar `WHISPER_MODEL`, o modelo também precisa ser trocado no build. Para isso, crie a variável
 de build com o mesmo nome; o Railway a repassa como `ARG` do Dockerfile.
@@ -101,55 +100,16 @@ para reenquadrar e renderizar num container de 4 vCPUs.
 | `GET` | `/videos/{id}/shorts/{n}/video` | MP4 (aceita `Range`). |
 | `GET` | `/videos/{id}/shorts/{n}/thumb` | Miniatura JPG. |
 
-Autenticação: header `X-API-Key` (ou `?key=`).
+Autenticação: header `X-API-Key` (ou `?key=`). A `API_KEY` do servidor é a conta principal
+(administrador); ela cria uma chave para cada pessoa, e cada chave vê só os próprios vídeos,
+agenda e canal do YouTube:
 
----
-
-## App Android
-
-### Baixar o APK pronto
-
-Cada push em `mobile/` roda o workflow **mobile** no GitHub Actions, que testa e gera o APK.
-Abra **Actions → mobile → (última execução) → Artifacts → shorts-editor-apk**, baixe e instale
-no celular (permita "instalar apps desconhecidos").
-
-No primeiro uso, informe a URL do Railway e a `API_KEY`.
-
-### Gerar o APK no GitHub Codespaces
-
-O repositório tem um `.devcontainer` que instala Flutter 3.47.8 e o Android SDK.
-
-1. No GitHub: **Code → Codespaces → ⋯ → New with options**, escolha a máquina de
-   **4 núcleos / 16 GB** e clique em **Create codespace**. A primeira criação leva de 5 a 10 minutos,
-   porque instala os SDKs; acompanhe pelo terminal ou em *View creation log*.
-2. Quando o terminal mostrar "Pronto!", rode:
-   ```bash
-   cd mobile
-   flutter build apk --release
-   ```
-3. No Explorer, abra `mobile/build/app/outputs/flutter-apk/`, clique com o botão direito em
-   `app-release.apk` e escolha **Download**.
-
-Pare o codespace ao terminar (**Codespaces → Stop**), porque ele consome a cota gratuita enquanto
-estiver ligado. O emulador Android não roda no Codespaces: teste instalando o APK no celular.
-
-### Desenvolver localmente
-
-Requer Flutter 3.47+ e Android SDK.
-
-```bash
-cd mobile
-flutter pub get
-flutter run                 # com o celular plugado ou um emulador
-flutter test && flutter analyze
-flutter build apk --release
-```
-
-No build de **debug**, o app aceita `http://` para testar com o servidor local
-(`http://IP-do-computador:8000`). No de release, só `https://`.
-
-Para publicar na Play Store, crie uma chave de release e configure `signingConfigs` em
-`android/app/build.gradle.kts`. Hoje o release é assinado com a chave de debug.
+| Método | Rota | Descrição |
+|---|---|---|
+| `GET` | `/me` | Conta da chave usada. |
+| `GET` / `POST` | `/admin/users` | Lista / cria conta (`{"name": "..."}`; devolve a chave uma única vez). |
+| `POST` | `/admin/users/{id}/token` | Gera chave nova (a antiga para de valer). |
+| `DELETE` | `/admin/users/{id}?purge=true` | Remove a conta (com `purge`, apaga também os dados dela). |
 
 ---
 
@@ -166,4 +126,4 @@ O plano detalhado de evolução, com as decisões já tomadas, está em **[ROADM
   desfocado. Alternativas melhores: MediaPipe ou YuNet.
 - **Fila de jobs em memória:** suficiente para um container. Os jobs pendentes são retomados após
   restart, mas para vários servidores seria preciso Redis/RQ ou Celery.
-- **Armazenamento:** os vídeos ficam no volume até você apagá-los pelo app. Não há limpeza automática.
+- **Armazenamento:** os vídeos ficam no volume até você apagá-los (`DELETE /videos/{id}`). Não há limpeza automática.

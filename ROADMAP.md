@@ -11,14 +11,14 @@ Funcionando em produção:
   - faster-whisper (`base`, CPU int8) → seleção heurística → corte de pausas e bastidor →
     reenquadramento 9:16 (OpenCV Haar) → legendas ASS → render ffmpeg
   - API com upload, progresso, edição por PATCH (re-render) e download
-- **App Android** (`mobile/`, Flutter 3.47.8): upload, acompanhamento, player, edição, galeria e
-  compartilhamento
-- **CI** (`.github/workflows/`): testes do backend e build Docker; testes do app e APK
-  (artefato `shorts-editor-apk`); validação do devcontainer
-- **Codespaces** (`.devcontainer/`): ambiente com Flutter e Android SDK para gerar o APK
+- **CI** (`.github/workflows/`): testes do backend e build Docker; testes do desktop no Windows
 - **Desktop Windows** (`desktop/`): mesmo backend rodando local com GPU (Whisper `large-v3-turbo`
   em CUDA, render com NVENC), interface web em `localhost:8765`, cortes **9:16 e 1:1** por trecho
   (ligados por `group`, editáveis juntos com `sync_group`); instalador com autoteste; CI em Windows
+
+O **app Android** (`mobile/`, Flutter) e o `.devcontainer` para gerar o APK foram **removidos do
+repositório em 2026-12-02**, a pedido. O código continua no histórico do git (último commit com
+o app: `acff678`). A API do servidor continua igual.
 
 ### Decisões tomadas
 
@@ -167,7 +167,7 @@ detecção virava recorte. Agora exige rosto em ≥ 20% das amostras (`MIN_FACE_
 Fila no servidor (`backend/app/publish/`) que encaixa cortes nos horários 12h/18h/21h
 (Brasília, editáveis), com título, descrição e hashtags prontos. **Modo assistido**: lembretes
 agendados no próprio celular (funcionam com o Railway dormindo); o toque abre a tela de
-postagem (título copiado + compartilhar com o app do YouTube + marcar como postado).
+postagem (título copiado + compartilhar com o app do YouTube + marcar como postado). (Os lembretes e a tela de postagem saíram junto com o app em 2026-12-02; a agenda segue na API.)
 **Modo automático**: OAuth do Google + upload com `publishAt`; só liga com `YOUTUBE_AUDITED=1`,
 porque projetos não auditados têm os envios forçados a privado. **Pendente (do usuário)**:
 criar o projeto no Google Cloud, configurar as variáveis e pedir a auditoria (docs/YOUTUBE.md).
@@ -198,7 +198,7 @@ Abordagem:
 - Gerar também um título de gancho melhor (hoje é a primeira frase cortada).
 - Se a API do LLM falhar, cair para a heurística.
 
-Configuração: `ANTHROPIC_API_KEY` **só no Railway** (nunca no app). Usar o modelo Claude
+Configuração: `ANTHROPIC_API_KEY` **só no servidor** (Railway ou `config.env` do PC). Usar o modelo Claude
 mais recente disponível.
 Validar: um teste com o LLM mockado (como `tests/test_transcribe.py` faz com o Whisper) e uma
 comparação manual com a heurística no mesmo vídeo.
@@ -230,12 +230,11 @@ Opções, da mais simples para a mais complexa:
   `small` para as legendas.
 - Paralelizar por blocos de áudio (`WORKERS`, `cpu_threads` do CTranslate2).
 - GPU sob demanda (Modal, Replicate ou RunPod) só para a transcrição, mantendo o resto no Railway.
-- Mostrar no app uma estimativa de tempo restante.
+- Mostrar na interface uma estimativa de tempo restante.
 
-### 4. Estilos de legenda no app
+### 4. Estilos de legenda
 
-**Onde:** `backend/app/pipeline/captions.py` (estilos ASS) e no app, no editor
-(`mobile/lib/features/videos/presentation/short_editor_page.dart`).
+**Onde:** `backend/app/pipeline/captions.py` (estilos ASS) e no editor do PC (`desktop/web/`).
 
 - Presets (amarelo/branco, caixa de fundo, fonte, tamanho, posição) guardados no JSON do short
   (`captions.style`) e aceitos no PATCH.
@@ -250,20 +249,19 @@ Opções, da mais simples para a mais complexa:
 
 - Tarefa periódica (thread no `lifespan`) que apaga o `source.*` depois de N dias
   (`RETENTION_DAYS`), mantendo os shorts e a análise. A edição de trecho fica bloqueada depois disso.
-- Mostrar o espaço livre (`GET /stats` já existe) e alertar no app.
+- Mostrar o espaço livre (`GET /stats` já existe) e alertar na interface.
 
 ### Manutenção pendente
 
 - [ ] Atualizar as actions para versões com Node 24 (`actions/checkout@v5`,
-  `actions/setup-java@v5`, `actions/upload-artifact@v5`): hoje geram aviso de depreciação.
-- [ ] `ubuntu-latest` vai migrar para o Ubuntu 26: conferir se o `setup.sh` e os workflows continuam passando.
-- [ ] Chave de release para a Play Store (hoje o APK é assinado com a chave de debug).
+  e as demais usadas nos workflows): hoje geram aviso de depreciação.
+- [ ] `ubuntu-latest` vai migrar para o Ubuntu 26: conferir se os workflows continuam passando.
 - [ ] Fila de jobs com Redis/RQ se um dia houver mais de uma instância do servidor.
 
 ## Como retomar
 
 1. Abrir um codespace (ou clonar) e rodar os testes: `cd backend && python -m pytest -q`
-   e `cd mobile && flutter test`.
+   e os testes do desktop (`desktop/scripts/selftest.py`, rodam no CI do Windows).
 2. Escolher um item acima e criar uma branch.
 3. Testar localmente com o vídeo sintético (`backend/tools/make_test_video.py`) e com um vídeo
    real no Railway.

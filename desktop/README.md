@@ -87,7 +87,7 @@ Edite `desktop\config.env` (criado na instalação) e reinicie:
 
 A pasta `desktop` não duplica código: ela roda o mesmo backend de `backend/` (o do Railway),
 em modo desktop (`DESKTOP_MODE=1`), com GPU e com a interface de `desktop/web/`. Qualquer melhoria
-no pipeline vale para o PC, o servidor e o app ao mesmo tempo.
+no pipeline vale para o PC e o servidor ao mesmo tempo.
 
 ```
 desktop/
