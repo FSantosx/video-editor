@@ -28,5 +28,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build da imagem (mesma que o Railway usa)
+      - name: Build da imagem Docker do servidor
         run: docker build -t video-editor-backend backend

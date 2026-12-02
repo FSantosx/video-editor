@@ -2,10 +2,10 @@
 
 Envie um vídeo longo e receba shorts verticais (9:16) de 30 a 60 segundos, já cortados, com
 legendas animadas e o rosto de quem fala enquadrado. Roda no PC com Windows (interface no
-navegador, com GPU) ou como API no Railway.
+navegador, com GPU). O mesmo backend também roda como API num container.
 
 ```
-Interface do PC / cliente HTTP  ──upload──►  API FastAPI (PC ou Railway)
+Interface do PC / cliente HTTP  ──upload──►  API FastAPI (PC ou container)
         ▲                               │ 1. transcrição (faster-whisper, timestamps por palavra)
         │                               │ 2. seleção dos melhores trechos (heurística)
         │                               │ 3. corte de pausas, hesitações e frases de bastidor
@@ -32,7 +32,7 @@ a interface edita o JSON (título, início/fim, legendas, enquadramento) e o ser
 
 | Pasta | O que tem |
 |---|---|
-| `backend/` | API FastAPI, pipeline de vídeo, Dockerfile e `railway.json` |
+| `backend/` | API FastAPI, pipeline de vídeo e Dockerfile |
 | `docs/YOUTUBE.md` | Agenda de publicação no YouTube: modo assistido e automático (API), Google Cloud e auditoria |
 | `desktop/` | Versão para rodar no PC com Windows e GPU NVIDIA, com interface no navegador e cortes 9:16 + 1:1. Veja o [desktop/README.md](desktop/README.md) |
 | `.github/workflows/` | Testes do backend (Linux) e do desktop (Windows) a cada push |
@@ -64,27 +64,12 @@ curl -H "X-API-Key: minha-chave" -F file=@/tmp/teste.mp4 localhost:8000/videos
 
 Testes: `python -m pytest -q`
 
-### Deploy no Railway
+### Servidor em container (opcional)
 
-1. **New Project → Deploy from GitHub repo** e escolha este repositório.
-2. Em **Settings → Source**, defina **Root Directory** = `backend`. O Railway usa o `Dockerfile`
-   e o `railway.json` dessa pasta.
-3. Em **Variables**, defina:
-   - `API_KEY`: uma senha longa, enviada no header `X-API-Key`. **Obrigatória**, senão a API fica aberta.
-   - Recomendada: `ANTHROPIC_API_KEY`, para o Claude escrever os títulos de gancho
-     (console.anthropic.com). Sem ela, uma heurística monta os ganchos.
-   - Opcionais: `WHISPER_MODEL` (`base` por padrão; `small` transcreve melhor e é cerca de 3x mais lento),
-     `MAX_SHORTS` (5), `SHORT_MIN_S` (30), `SHORT_MAX_S` (60), `WORKERS` (1).
-4. Clique com o botão direito no serviço → **Attach Volume**, com mount path `/data`.
-   Sem volume, os vídeos somem a cada deploy.
-5. Em **Settings → Networking → Generate Domain**, gere a URL `https://<algo>.up.railway.app`.
-
-Se mudar `WHISPER_MODEL`, o modelo também precisa ser trocado no build. Para isso, crie a variável
-de build com o mesmo nome; o Railway a repassa como `ARG` do Dockerfile.
-
-**Desempenho esperado (CPU, sem GPU):** a transcrição domina o tempo. Com o modelo `base` em int8,
-ela roda bem mais rápido que o tempo real do vídeo. Cada short de cerca de 45s levou de 25 a 40s
-para reenquadrar e renderizar num container de 4 vCPUs.
+O `backend/Dockerfile` gera uma imagem com a API (CPU, Whisper `base` em int8), útil para
+hospedar o servidor numa nuvem no futuro. Defina `API_KEY` (obrigatória fora do PC), monte um
+volume em `/data` e exponha a porta `$PORT`. O deploy no Railway foi desativado em 2026-12-02;
+a configuração antiga (`railway.json`) está no histórico do git.
 
 ### API
 

@@ -19,5 +19,5 @@ RUN python -c "from faster_whisper import WhisperModel; WhisperModel('${WHISPER_
 
 COPY app ./app
 
-# Railway define $PORT; 1 processo uvicorn (a fila de jobs vive dentro dele)
+# A plataforma define $PORT; 1 processo uvicorn (a fila de jobs vive dentro dele)
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

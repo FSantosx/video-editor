@@ -1,4 +1,4 @@
-"""Armazenamento em disco (um diretório por vídeo, no volume do Railway).
+"""Armazenamento em disco (um diretório por vídeo, em DATA_DIR).
 
 data/videos/<id>/
     source.mp4        upload original

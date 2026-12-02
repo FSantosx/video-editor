@@ -1,4 +1,4 @@
-"""Fila de processamento em threads (suficiente para um único container no Railway).
+"""Fila de processamento em threads (suficiente para um único processo, no PC ou num container).
 
 analyze_video: áudio -> transcrição -> silêncios/energia -> seleção -> JSON dos shorts
                e já enfileira o render de cada short.

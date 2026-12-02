@@ -7,7 +7,9 @@ com os arquivos envolvidos e como validar cada item.
 
 Funcionando em produção:
 
-- **Backend** (`backend/`) no Railway: `https://video-editor-production-2735.up.railway.app`
+- **Backend** (`backend/`): roda no PC (`desktop/`). O deploy no Railway
+  (`https://video-editor-production-2735.up.railway.app`) foi **desativado em 2026-12-02**;
+  o `Dockerfile` continua para um servidor futuro
   - faster-whisper (`base`, CPU int8) → seleção heurística → corte de pausas e bastidor →
     reenquadramento 9:16 (OpenCV Haar) → legendas ASS → render ffmpeg
   - API com upload, progresso, edição por PATCH (re-render) e download
@@ -264,4 +266,4 @@ Opções, da mais simples para a mais complexa:
    e os testes do desktop (`desktop/scripts/selftest.py`, rodam no CI do Windows).
 2. Escolher um item acima e criar uma branch.
 3. Testar localmente com o vídeo sintético (`backend/tools/make_test_video.py`) e com um vídeo
-   real no Railway.
+   real no PC.

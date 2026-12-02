@@ -1,4 +1,4 @@
-"""Configuração via variáveis de ambiente (Railway injeta PORT e as suas variáveis)."""
+"""Configuração via variáveis de ambiente (no PC, vêm do desktop/config.env)."""
 import os
 from pathlib import Path
 
@@ -20,7 +20,7 @@ API_KEY = os.getenv("API_KEY", "")
 MAX_UPLOAD_MB = _env_int("MAX_UPLOAD_MB", 2048)
 WORKERS = _env_int("WORKERS", 1)  # quantos vídeos processar ao mesmo tempo
 
-# Transcrição (faster-whisper). Railway não tem GPU: CPU + int8.
+# Transcrição (faster-whisper). Padrão para servidor sem GPU: CPU + int8 (o PC usa CUDA).
 # No PC com placa NVIDIA: WHISPER_DEVICE=cuda (ou auto), WHISPER_COMPUTE=float16.
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "base")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")  # cpu | cuda | auto
@@ -77,7 +77,7 @@ PUBLISH_HASHTAGS = os.getenv("PUBLISH_HASHTAGS", "#shorts")  # sempre no fim da 
 # Integração com a API do YouTube (OAuth). Sem isso, a fila funciona no modo assistido.
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
-# URL pública do servidor (para o retorno do login do Google), ex.: https://xxx.up.railway.app
+# URL do servidor para o retorno do login do Google. No PC, o padrão é http://localhost:PORT
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").rstrip("/")
 # Projetos não auditados pelo Google só conseguem enviar vídeos privados (e o publishAt
 # não tem efeito). Mude para 1 quando a auditoria da API for aprovada.
@@ -110,4 +110,6 @@ CAPTION_FONT = os.getenv("CAPTION_FONT", "DejaVu Sans")
 
 # Modo desktop (PC local): serve a interface web e libera ações locais (abrir pasta)
 DESKTOP_MODE = os.getenv("DESKTOP_MODE", "") == "1"
+if DESKTOP_MODE and not PUBLIC_URL:  # login do Google volta para a interface local
+    PUBLIC_URL = f"http://localhost:{os.getenv('PORT', '8765')}"
 WEB_DIR = Path(os.getenv("WEB_DIR", Path(__file__).resolve().parents[2] / "desktop" / "web"))

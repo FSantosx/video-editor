@@ -35,17 +35,17 @@ Por isso o modo automático só liga com `YOUTUBE_AUDITED=1`. Até lá, existe o
 4. **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth**:
    - Tipo: **Aplicativo da Web**.
    - **URIs de redirecionamento autorizados**:
-     `https://video-editor-production-2735.up.railway.app/youtube/callback`
-     (o servidor mostra a URI exata em `GET /youtube/status`, no campo `redirect_uri`).
+     `http://localhost:8765/youtube/callback` (no PC; troque a porta se mudou `PORT`).
+     O servidor mostra a URI exata em `GET /youtube/status`, no campo `redirect_uri`.
    - Copie o **ID do cliente** e a **chave secreta**.
 
-### 2. Variáveis no Railway (serviço video-editor → Variables)
+### 2. Configuração no PC (`desktop\config.env`, depois reinicie com `Iniciar.bat`)
 
 | Variável | Valor |
 |---|---|
 | `GOOGLE_CLIENT_ID` | ID do cliente OAuth |
 | `GOOGLE_CLIENT_SECRET` | chave secreta do cliente |
-| `PUBLIC_URL` | `https://video-editor-production-2735.up.railway.app` |
+| `PUBLIC_URL` | opcional; no PC o padrão é `http://localhost:8765` |
 | `YOUTUBE_AUDITED` | `0` (mude para `1` quando a auditoria for aprovada) |
 | `YOUTUBE_CATEGORY_ID` | opcional; padrão `25` (Notícias e política). `22` = Pessoas e blogs, `24` = Entretenimento |
 | `PUBLISH_SLOTS` | opcional; padrão `12:00,18:00,21:00` (também dá para mudar por conta em `PUT /publish/settings`) |
@@ -56,8 +56,10 @@ Por isso o modo automático só liga com `YOUTUBE_AUDITED=1`. Até lá, existe o
 Abra no navegador, com a chave da conta:
 
 ```
-https://video-editor-production-2735.up.railway.app/youtube/connect?redirect=true&key=SUA_CHAVE
+http://localhost:8765/youtube/connect?redirect=true
 ```
+
+(Num servidor com `API_KEY`, acrescente `&key=SUA_CHAVE`.)
 
 O login do Google abre; autorize com a conta do canal. A página final mostra
 "Canal conectado". Confira em `GET /youtube/status`.
@@ -73,7 +75,7 @@ No Google, procure o formulário **"YouTube API Services - Audit and Quota Exten
 - que o app é de **uso interno**, só no **seu canal**, e não coleta dados de terceiros;
 - o fluxo do usuário, com prints (agenda, tela de postagem, login do Google).
 
-Quando aprovarem, mude `YOUTUBE_AUDITED=1` no Railway e faça um novo deploy. A partir daí,
+Quando aprovarem, mude `YOUTUBE_AUDITED=1` no `config.env` e reinicie. A partir daí,
 agendar um corte já o envia ao YouTube com o horário programado.
 
 ## Limites
